@@ -754,3 +754,172 @@ export async function upsertReminder(
   writeLocalDb(userId, db)
   return updated
 }
+
+// ---------------------------------------------------------------------------
+// User Profile Sync & Safe Consent-Gated Local -> Cloud Migration
+// ---------------------------------------------------------------------------
+export interface LocalDataSummary {
+  challengeCount: number
+  confirmedDepositsCount: number
+  totalActualSavedMinor: number
+}
+
+export function getLocalDataSummary(): LocalDataSummary {
+  try {
+    const raw = window.localStorage.getItem(storageKey(LOCAL_DEMO_USER_ID))
+    if (!raw) {
+      return { challengeCount: 0, confirmedDepositsCount: 0, totalActualSavedMinor: 0 }
+    }
+    const db = JSON.parse(raw) as LocalDatabase
+    if (!db || !Array.isArray(db.challenges) || !Array.isArray(db.contributions)) {
+      return { challengeCount: 0, confirmedDepositsCount: 0, totalActualSavedMinor: 0 }
+    }
+    const confirmed = db.contributions.filter(
+      (c) => (c.status === 'completed' || c.status === 'partial') && c.actualAmountMinor > 0
+    )
+    return {
+      challengeCount: db.challenges.length,
+      confirmedDepositsCount: confirmed.length,
+      totalActualSavedMinor: sumMinorUnits(confirmed.map((c) => c.actualAmountMinor)),
+    }
+  } catch {
+    return { challengeCount: 0, confirmedDepositsCount: 0, totalActualSavedMinor: 0 }
+  }
+}
+
+export async function upsertUserProfile(user: {
+  id: string
+  email?: string
+  phone?: string
+  user_metadata?: Record<string, unknown>
+}): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return
+  try {
+    const meta = user.user_metadata ?? {}
+    const fullName =
+      typeof meta.full_name === 'string'
+        ? meta.full_name
+        : typeof meta.name === 'string'
+          ? meta.name
+          : null
+    const avatarUrl =
+      typeof meta.avatar_url === 'string'
+        ? meta.avatar_url
+        : typeof meta.picture === 'string'
+          ? meta.picture
+          : null
+
+    const { error } = await supabase.from('user_profiles').upsert(
+      {
+        id: user.id,
+        email: user.email ?? null,
+        phone: user.phone ?? null,
+        full_name: fullName,
+        avatar_url: avatarUrl,
+      },
+      { onConflict: 'id' }
+    )
+    // Ignore missing table gracefully if migration 002 has not been executed yet
+    if (error && !error.message.includes('user_profiles') && error.code !== '42P01') {
+      console.warn('Profile sync warning:', error.message)
+    }
+  } catch {
+    // Non-blocking profile sync
+  }
+}
+
+export interface MigrationReport {
+  challengesImported: number
+  challengesSkipped: number
+  depositsImported: number
+}
+
+/**
+ * Safely copies local-mode challenges and confirmed deposits into the signed-in
+ * user's Supabase account. Skips duplicates by (name, startDate) and NEVER
+ * deletes local storage data automatically.
+ */
+export async function importLocalDataToCloud(cloudUserId: string): Promise<MigrationReport> {
+  if (!useRemote(cloudUserId) || !supabase) {
+    throw new Error('Sign in with a cloud account before importing local data.')
+  }
+
+  const raw = window.localStorage.getItem(storageKey(LOCAL_DEMO_USER_ID))
+  if (!raw) {
+    return { challengesImported: 0, challengesSkipped: 0, depositsImported: 0 }
+  }
+  const localDb = JSON.parse(raw) as LocalDatabase
+  if (!localDb || !Array.isArray(localDb.challenges)) {
+    return { challengesImported: 0, challengesSkipped: 0, depositsImported: 0 }
+  }
+
+  const existingCloud = await fetchAllChallengesWithContributions(cloudUserId)
+  const existingKeys = new Set(
+    existingCloud.map((item) => `${item.challenge.name.trim().toLowerCase()}|${item.challenge.startDate}`)
+  )
+
+  let challengesImported = 0
+  let challengesSkipped = 0
+  let depositsImported = 0
+
+  for (const localChallenge of localDb.challenges) {
+    const key = `${localChallenge.name.trim().toLowerCase()}|${localChallenge.startDate}`
+    if (existingKeys.has(key)) {
+      challengesSkipped++
+      continue
+    }
+
+    const created = await createChallenge(cloudUserId, {
+      name: localChallenge.name,
+      description: localChallenge.description ?? undefined,
+      challengeType: localChallenge.challengeType,
+      frequency: localChallenge.frequency,
+      isReverse: localChallenge.isReverse,
+      startingAmount: fromMinorUnits(localChallenge.startingAmountMinor),
+      incrementAmount: fromMinorUnits(localChallenge.incrementAmountMinor),
+      duration: localChallenge.duration,
+      currency: localChallenge.currency,
+      startDate: localChallenge.startDate,
+      endDateOverride: localChallenge.endDate,
+      targetAmount:
+        localChallenge.targetAmountMinor !== null
+          ? fromMinorUnits(localChallenge.targetAmountMinor)
+          : null,
+      colorAccent: localChallenge.colorAccent,
+    })
+    challengesImported++
+
+    if (localChallenge.status !== 'active' && localChallenge.status !== 'completed') {
+      await updateChallenge(cloudUserId, created.challenge.id, { status: localChallenge.status })
+    }
+
+    const localDeposits = (localDb.contributions ?? []).filter(
+      (c) =>
+        c.challengeId === localChallenge.id &&
+        (c.status === 'completed' || c.status === 'partial' || c.status === 'missed')
+    )
+
+    const byPeriod = new Map<number, SavingsContribution>()
+    for (const c of created.contributions) {
+      byPeriod.set(c.periodIndex, c)
+    }
+
+    for (const localDep of localDeposits) {
+      const target = byPeriod.get(localDep.periodIndex)
+      if (!target) continue
+      await recordContribution(cloudUserId, {
+        contributionId: target.id,
+        actualAmount: fromMinorUnits(localDep.actualAmountMinor),
+        depositDate: localDep.depositDate ?? localDep.dueDate,
+        status: localDep.status,
+        notes: localDep.notes,
+        isCatchUp: localDep.isCatchUp,
+      })
+      if (localDep.status === 'completed' || localDep.status === 'partial') {
+        depositsImported++
+      }
+    }
+  }
+
+  return { challengesImported, challengesSkipped, depositsImported }
+}

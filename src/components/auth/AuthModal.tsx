@@ -1,8 +1,24 @@
-import { useState, type FormEvent } from 'react'
-import { Cloud, Lock, Mail, Phone, ShieldCheck, ArrowLeft, LogOut } from 'lucide-react'
+import { useEffect, useState, type FormEvent } from 'react'
+import {
+  Cloud,
+  Lock,
+  Mail,
+  Phone,
+  ShieldCheck,
+  ArrowLeft,
+  LogOut,
+  UploadCloud,
+  AlertCircle,
+} from 'lucide-react'
 import { Modal } from '@/components/ui/Modal'
 import { useAuth } from '@/contexts/AuthContext'
-import { isSupabaseConfigured } from '@/lib/supabase'
+import { useSavings } from '@/contexts/SavingsContext'
+import {
+  isSupabaseConfigured,
+  supabaseConfigError,
+  supabaseHost,
+} from '@/lib/supabase'
+import { formatCurrencyFromMinor } from '@/lib/currency'
 
 interface AuthModalProps {
   open: boolean
@@ -54,23 +70,43 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
     userEmail,
     userPhone,
     userAvatarUrl,
+    authError,
+    clearAuthError,
+    authProviders,
   } = useAuth()
 
-  const [method, setMethod] = useState<'phone' | 'email'>('phone')
+  const { localDataSummary, handleImportLocalToCloud, syncStatus, lastSyncedAt } = useSavings()
+
+  const [method, setMethod] = useState<'phone' | 'email'>('email')
   const [emailMode, setEmailMode] = useState<'signin' | 'signup'>('signin')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
 
-  // Phone OTP states
+  // Phone OTP states with resend cooldown
   const [countryCode, setCountryCode] = useState('+91')
   const [phoneNumber, setPhoneNumber] = useState('')
   const [otpSent, setOtpSent] = useState(false)
   const [otpCode, setOtpCode] = useState('')
+  const [resendCooldown, setResendCooldown] = useState(0)
 
   const [busy, setBusy] = useState(false)
   const [googleBusy, setGoogleBusy] = useState(false)
+  const [migrating, setMigrating] = useState(false)
+  const [migrationNote, setMigrationNote] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return
+    const timer = window.setTimeout(() => setResendCooldown((v) => v - 1), 1000)
+    return () => window.clearTimeout(timer)
+  }, [resendCooldown])
+
+  useEffect(() => {
+    if (authError && open) {
+      setError(authError)
+    }
+  }, [authError, open])
 
   const formatPhoneE164 = () => {
     const digits = phoneNumber.replace(/\D/g, '')
@@ -82,30 +118,31 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
 
   const handleGoogleSignIn = async () => {
     setError(null)
+    clearAuthError()
     setMessage(null)
     setGoogleBusy(true)
     try {
       const res = await signInWithGoogle()
       if (res.error) {
+        const lower = res.error.toLowerCase()
         setError(
-          res.error.toLowerCase().includes('provider')
-            ? 'Google login is not enabled in Supabase yet. Enable Authentication → Providers → Google in your Supabase dashboard.'
+          lower.includes('missing oauth secret') || lower.includes('unsupported provider')
+            ? 'Google OAuth Client ID/Secret is missing in Supabase Dashboard (Authentication → Providers → Google).'
             : res.error
         )
       }
-      // On success Supabase redirects the browser to Google OAuth
     } finally {
       setGoogleBusy(false)
     }
   }
 
-  const handleSendOtp = async (e: FormEvent) => {
-    e.preventDefault()
+  const sendOtpNow = async () => {
     setError(null)
+    clearAuthError()
     setMessage(null)
     const e164 = formatPhoneE164()
     if (e164.replace(/\D/g, '').length < 8) {
-      setError('Please enter a valid mobile number.')
+      setError('Please enter a valid mobile number with area code.')
       return
     }
     setBusy(true)
@@ -115,18 +152,24 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
         const lower = res.error.toLowerCase()
         if (lower.includes('phone') && (lower.includes('disabled') || lower.includes('provider'))) {
           setError(
-            'SMS OTP is not enabled in Supabase yet. Enable Authentication → Providers → Phone and connect an SMS provider (Twilio / MessageBird / Vonage).'
+            'SMS OTP is currently disabled in Supabase. Enable Authentication → Providers → Phone and configure Twilio / MessageBird / Vonage.'
           )
         } else {
           setError(res.error)
         }
       } else {
         setOtpSent(true)
-        setMessage(`6-digit verification code sent to ${e164}.`)
+        setResendCooldown(60)
+        setMessage(`Verification code sent to ${e164}.`)
       }
     } finally {
       setBusy(false)
     }
+  }
+
+  const handleSendOtp = async (e: FormEvent) => {
+    e.preventDefault()
+    await sendOtpNow()
   }
 
   const handleVerifyOtp = async (e: FormEvent) => {
@@ -155,6 +198,7 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
   const handleEmailSubmit = async (e: FormEvent) => {
     e.preventDefault()
     setError(null)
+    clearAuthError()
     setMessage(null)
     setBusy(true)
     try {
@@ -166,7 +210,7 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
         const res = await signUp(email.trim(), password)
         if (res.error) setError(res.error)
         else if (res.needsConfirm) {
-          setMessage('Account created! Check your email to confirm before signing in.')
+          setMessage('Account created! Check your email inbox to confirm before signing in.')
         } else {
           onClose()
         }
@@ -176,12 +220,32 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
     }
   }
 
+  const handleMigrate = async () => {
+    setMigrating(true)
+    setMigrationNote(null)
+    setError(null)
+    try {
+      const report = await handleImportLocalToCloud()
+      setMigrationNote(
+        `Imported ${report.challengesImported} challenge(s) and ${report.depositsImported} deposit(s)` +
+          (report.challengesSkipped > 0
+            ? ` (${report.challengesSkipped} duplicate(s) skipped).`
+            : '.') +
+          ' Your local copy was kept untouched.'
+      )
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Migration failed.')
+    } finally {
+      setMigrating(false)
+    }
+  }
+
   return (
     <Modal
       open={open}
       onClose={onClose}
       title="SpendWise Account"
-      subtitle="Sign in with Google, mobile number, or email to sync your savings plans across devices."
+      subtitle="Sign in with Google, email, or mobile number to sync your savings plans across devices."
       maxWidthClass="max-w-md"
     >
       {!isSupabaseConfigured ? (
@@ -192,8 +256,8 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
               Supabase not configured yet
             </div>
             <p className="mt-1.5 text-xs leading-relaxed text-[var(--ink-secondary)]">
-              Add <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> to enable
-              Google, phone OTP, and email cloud login.
+              {supabaseConfigError ??
+                'Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to enable cloud login.'}
             </p>
           </div>
           <button type="button" onClick={onClose} className="sw-btn-primary w-full">
@@ -217,7 +281,13 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--emerald-ink)]">
                 <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                Cloud Sync Active
+                {syncStatus === 'synced'
+                  ? 'Cloud Synced'
+                  : syncStatus === 'offline'
+                    ? 'Offline'
+                    : syncStatus === 'error'
+                      ? 'Sync Error'
+                      : 'Cloud Connected'}
               </div>
               <div className="font-semibold text-[var(--ink)] truncate mt-0.5">
                 {userDisplayName}
@@ -231,9 +301,51 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
             </div>
           </div>
 
+          {lastSyncedAt && (
+            <div className="flex items-center justify-between text-[11px] text-[var(--ink-muted)] font-mono-num px-1">
+              <span>Last synced</span>
+              <span>{new Date(lastSyncedAt).toLocaleTimeString()}</span>
+            </div>
+          )}
+
+          {/* Consent-Gated Safe Local -> Cloud Migration */}
+          {localDataSummary.confirmedDepositsCount > 0 && (
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] p-3.5 space-y-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--ink)]">
+                <UploadCloud className="h-4 w-4 text-[var(--emerald)]" />
+                Local savings data found
+              </div>
+              <p className="text-[11px] text-[var(--ink-muted)] leading-relaxed">
+                Found <strong>{localDataSummary.challengeCount}</strong> challenge(s) with{' '}
+                <strong>{localDataSummary.confirmedDepositsCount}</strong> confirmed deposit(s) (
+                <span className="font-mono-num">
+                  {formatCurrencyFromMinor(localDataSummary.totalActualSavedMinor, 'INR')}
+                </span>
+                ) stored only in this browser. Import safely without deleting your local copy?
+              </p>
+              <button
+                type="button"
+                disabled={migrating}
+                onClick={() => void handleMigrate()}
+                className="sw-btn-secondary w-full py-2 text-xs"
+              >
+                {migrating ? 'Importing to Cloud...' : 'Import Local Data to Cloud'}
+              </button>
+              {migrationNote && (
+                <p className="text-[11px] text-[var(--emerald-ink)]">{migrationNote}</p>
+              )}
+            </div>
+          )}
+
+          {error && (
+            <div className="rounded-lg border border-[var(--danger-border)] bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]">
+              {error}
+            </div>
+          )}
+
           <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
-            Every savings challenge, confirmed deposit, streak, and reminder is saved privately in
-            your Supabase account protected by Row Level Security (RLS).
+            Your savings plans, confirmed deposits, streaks, and reminders are stored privately in
+            Supabase protected by Row Level Security (RLS).
           </p>
 
           <div className="flex gap-2">
@@ -274,23 +386,8 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
             <div className="flex-1 border-t border-[var(--border)]" />
           </div>
 
-          {/* Method Switcher: Phone / Email */}
+          {/* Method Switcher: Email / Phone */}
           <div className="grid grid-cols-2 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] p-1">
-            <button
-              type="button"
-              onClick={() => {
-                setMethod('phone')
-                setError(null)
-                setMessage(null)
-              }}
-              className={`flex items-center justify-center gap-1.5 rounded-md py-2 text-xs font-semibold transition-colors ${
-                method === 'phone'
-                  ? 'bg-[var(--bg-elevated)] text-[var(--ink)] shadow-xs'
-                  : 'text-[var(--ink-muted)]'
-              }`}
-            >
-              <Phone className="h-3.5 w-3.5" /> Mobile Number
-            </button>
             <button
               type="button"
               onClick={() => {
@@ -306,10 +403,37 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
             >
               <Mail className="h-3.5 w-3.5" /> Email
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMethod('phone')
+                setError(null)
+                setMessage(null)
+              }}
+              className={`flex items-center justify-center gap-1.5 rounded-md py-2 text-xs font-semibold transition-colors ${
+                method === 'phone'
+                  ? 'bg-[var(--bg-elevated)] text-[var(--ink)] shadow-xs'
+                  : 'text-[var(--ink-muted)]'
+              }`}
+            >
+              <Phone className="h-3.5 w-3.5" /> Mobile Number
+            </button>
           </div>
 
           {method === 'phone' ? (
-            !otpSent ? (
+            !authProviders.phone && authProviders.checked ? (
+              <div className="rounded-xl border border-[var(--warning-border)] bg-[var(--warning-soft)] p-3.5 text-xs text-[var(--ink-secondary)] space-y-1.5">
+                <div className="flex items-center gap-1.5 font-semibold text-[var(--warning)]">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  SMS OTP not enabled in Supabase yet
+                </div>
+                <p className="leading-relaxed">
+                  Please use <strong>Google</strong> or <strong>Email</strong> for now. To activate
+                  phone login, enable <strong>Authentication → Providers → Phone</strong> in
+                  Supabase and connect an SMS provider (Twilio, MessageBird, or Vonage).
+                </p>
+              </div>
+            ) : !otpSent ? (
               <form onSubmit={handleSendOtp} className="space-y-3">
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-[var(--ink-secondary)]">
@@ -380,6 +504,17 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
                     placeholder="123456"
                     className="sw-input font-mono-num text-center tracking-[0.4em] text-lg"
                   />
+                </div>
+
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    disabled={resendCooldown > 0 || busy}
+                    onClick={() => void sendOtpNow()}
+                    className="text-xs font-semibold text-[var(--emerald)] disabled:text-[var(--ink-muted)] hover:underline"
+                  >
+                    {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend OTP'}
+                  </button>
                 </div>
 
                 {error && (
@@ -479,6 +614,11 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
               </button>
             </form>
           )}
+
+          <div className="pt-2 border-t border-[var(--border)] flex items-center justify-between text-[10px] text-[var(--ink-muted)] font-mono-num">
+            <span>Cloud: Connected</span>
+            <span className="truncate max-w-[65%]">{supabaseHost}</span>
+          </div>
         </div>
       )}
     </Modal>

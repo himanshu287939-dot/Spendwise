@@ -18,6 +18,8 @@ import {
   LogOut,
   LogIn,
   UserCircle2,
+  RefreshCw,
+  WifiOff,
 } from 'lucide-react'
 import { useTheme } from '@/contexts/ThemeContext'
 import { useAuth } from '@/contexts/AuthContext'
@@ -47,7 +49,16 @@ export function AppShell({
 }: AppShellProps) {
   const { theme, toggleTheme } = useTheme()
   const { isCloudConnected, userEmail, userDisplayName, userAvatarUrl, signOut } = useAuth()
-  const { items, summary, todayISO, toasts, dismissToast } = useSavings()
+  const {
+    items,
+    summary,
+    todayISO,
+    syncStatus,
+    realtimeConnected,
+    refresh,
+    toasts,
+    dismissToast,
+  } = useSavings()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [alertsOpen, setAlertsOpen] = useState(false)
 
@@ -179,22 +190,50 @@ export function AppShell({
       {/* Bottom account & storage card */}
       <div className="p-4 border-t border-[var(--border)] space-y-3">
         <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] p-3">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--ink)]">
-            {isCloudConnected ? (
-              <>
-                <Cloud className="h-3.5 w-3.5 text-[var(--emerald)]" />
-                Supabase Cloud Sync
-              </>
-            ) : isSupabaseConfigured ? (
-              <>
-                <Cloud className="h-3.5 w-3.5 text-[var(--info)]" />
-                Cloud Sync Ready
-              </>
-            ) : (
-              <>
-                <HardDrive className="h-3.5 w-3.5 text-[var(--warning)]" />
-                Local Persistence Mode
-              </>
+          <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[var(--ink)]">
+            <span className="flex items-center gap-2">
+              {syncStatus === 'offline' ? (
+                <>
+                  <WifiOff className="h-3.5 w-3.5 text-[var(--warning)]" />
+                  Offline
+                </>
+              ) : syncStatus === 'error' ? (
+                <>
+                  <AlertTriangle className="h-3.5 w-3.5 text-[var(--danger)]" />
+                  Sync Failed
+                </>
+              ) : syncStatus === 'syncing' || syncStatus === 'connecting' ? (
+                <>
+                  <RefreshCw className="h-3.5 w-3.5 text-[var(--info)] animate-spin" />
+                  Syncing...
+                </>
+              ) : isCloudConnected ? (
+                <>
+                  <Cloud className="h-3.5 w-3.5 text-[var(--emerald)]" />
+                  {realtimeConnected ? 'Synced · Live' : 'Cloud Connected'}
+                </>
+              ) : isSupabaseConfigured ? (
+                <>
+                  <Cloud className="h-3.5 w-3.5 text-[var(--info)]" />
+                  Cloud Ready
+                </>
+              ) : (
+                <>
+                  <HardDrive className="h-3.5 w-3.5 text-[var(--warning)]" />
+                  Local Mode
+                </>
+              )}
+            </span>
+            {isCloudConnected && (
+              <button
+                type="button"
+                onClick={() => void refresh({ silent: true })}
+                title="Sync now"
+                aria-label="Sync now"
+                className="rounded p-1 text-[var(--ink-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--emerald)] transition-colors"
+              >
+                <RefreshCw className={`h-3 w-3 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
+              </button>
             )}
           </div>
           <p className="mt-1 text-[11px] leading-relaxed text-[var(--ink-muted)] truncate">
@@ -296,6 +335,45 @@ export function AppShell({
               )}
               <span className="hidden xs:inline">{isCloudConnected ? 'Account' : 'Sign in'}</span>
             </button>
+
+            {isCloudConnected && (
+              <button
+                type="button"
+                onClick={() => void refresh({ silent: true })}
+                title={
+                  syncStatus === 'synced'
+                    ? realtimeConnected
+                      ? 'Synced live across devices — click to refresh'
+                      : 'Synced — click to refresh'
+                    : syncStatus === 'syncing'
+                      ? 'Syncing with Supabase...'
+                      : syncStatus === 'offline'
+                        ? 'Offline'
+                        : syncStatus === 'error'
+                          ? 'Sync failed — click to retry'
+                          : 'Cloud connected'
+                }
+                aria-label="Cloud sync status"
+                className={`hidden sm:inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                  syncStatus === 'synced'
+                    ? 'border-[var(--emerald-border)] bg-[var(--emerald-soft)] text-[var(--emerald-ink)]'
+                    : syncStatus === 'error'
+                      ? 'border-[var(--danger-border)] bg-[var(--danger-soft)] text-[var(--danger)]'
+                      : syncStatus === 'offline'
+                        ? 'border-[var(--warning-border)] bg-[var(--warning-soft)] text-[var(--warning)]'
+                        : 'border-[var(--border)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)]'
+                }`}
+              >
+                <RefreshCw className={`h-3 w-3 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
+                <span>
+                  {syncStatus === 'synced' && (realtimeConnected ? 'Synced' : 'Cloud Saved')}
+                  {syncStatus === 'syncing' && 'Syncing...'}
+                  {syncStatus === 'connecting' && 'Connecting...'}
+                  {syncStatus === 'offline' && 'Offline'}
+                  {syncStatus === 'error' && 'Sync Failed'}
+                </span>
+              </button>
+            )}
 
             <div className="hidden sm:flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--bg-subtle)] px-3 py-1 text-xs">
               <span className="text-[var(--ink-muted)]">Actual Saved</span>

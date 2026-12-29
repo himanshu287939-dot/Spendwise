@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ThemeProvider } from '@/contexts/ThemeContext'
-import { AuthProvider } from '@/contexts/AuthContext'
+import { AuthProvider, useAuth } from '@/contexts/AuthContext'
 import { SavingsProvider, useSavings } from '@/contexts/SavingsContext'
 import { AppShell, type NavTab } from '@/components/layout/AppShell'
 import { ChallengeHubView } from '@/components/challenges/ChallengeHubView'
@@ -32,6 +32,11 @@ function Workspace() {
   const [createOpen, setCreateOpen] = useState(false)
   const [createPreset, setCreatePreset] = useState<ChallengePreset['id'] | 'custom'>('custom')
   const [authOpen, setAuthOpen] = useState(false)
+  const { authError } = useAuth()
+
+  useEffect(() => {
+    if (authError) setAuthOpen(true)
+  }, [authError])
 
   const [activeContribution, setActiveContribution] = useState<{
     challengeName: string
