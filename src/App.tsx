@@ -9,6 +9,7 @@ import { CreateChallengeModal } from '@/components/challenges/CreateChallengeMod
 import { ContributionModal } from '@/components/challenges/ContributionModal'
 import { AnalyticsView } from '@/components/analytics/AnalyticsView'
 import { RemindersView } from '@/components/reminders/RemindersView'
+import { CreatorView } from '@/components/creator/CreatorView'
 import { AuthModal } from '@/components/auth/AuthModal'
 import type { ChallengePreset } from '@/lib/savings-engine'
 import type { CurrencyCode, SavingsContribution } from '@/types/savings'
@@ -108,6 +109,7 @@ function Workspace() {
 
       {activeTab === 'analytics' && <AnalyticsView />}
       {activeTab === 'reminders' && <RemindersView />}
+      {activeTab === 'creator' && <CreatorView onBackToHub={() => setActiveTab('hub')} />}
 
       <CreateChallengeModal
         open={createOpen}
