@@ -122,7 +122,7 @@ const RESPONSIBILITIES = [
 ]
 
 export function CreatorView({ onBackToHub }: CreatorViewProps) {
-  const [imgSrc, setImgSrc] = useState('./images/himanshu.webp')
+  const [imgSrc, setImgSrc] = useState('./images/himanshu-portrait.jpg')
 
   return (
     <div className="space-y-10 pb-8 animate-fade-in">
@@ -162,7 +162,7 @@ export function CreatorView({ onBackToHub }: CreatorViewProps) {
                   setImgSrc('./images/himanshu.jpeg')
                 }
               }}
-              className="relative h-40 w-40 sm:h-48 sm:w-48 rounded-full object-cover object-top border-2 border-emerald-400/80 shadow-2xl"
+              className="relative h-40 w-40 sm:h-48 sm:w-48 rounded-full object-cover object-center border-2 border-emerald-400/80 shadow-2xl"
             />
           </div>
 
