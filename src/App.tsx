@@ -10,6 +10,7 @@ import { ContributionModal } from '@/components/challenges/ContributionModal'
 import { AnalyticsView } from '@/components/analytics/AnalyticsView'
 import { RemindersView } from '@/components/reminders/RemindersView'
 import { CreatorView } from '@/components/creator/CreatorView'
+import { PrivacyPolicyView } from '@/components/legal/PrivacyPolicyView'
 import { AuthModal } from '@/components/auth/AuthModal'
 import type { ChallengePreset } from '@/lib/savings-engine'
 import type { CurrencyCode, SavingsContribution } from '@/types/savings'
@@ -28,7 +29,12 @@ function Workspace() {
     handleBulkCatchUp,
   } = useSavings()
 
-  const [activeTab, setActiveTab] = useState<NavTab>('hub')
+  const [activeTab, setActiveTab] = useState<NavTab>(() => {
+    if (typeof window !== 'undefined' && window.location.pathname === '/privacy') {
+      return 'privacy'
+    }
+    return 'hub'
+  })
   const [selectedChallengeId, setSelectedChallengeId] = useState<string | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [createPreset, setCreatePreset] = useState<ChallengePreset['id'] | 'custom'>('custom')
@@ -109,7 +115,18 @@ function Workspace() {
 
       {activeTab === 'analytics' && <AnalyticsView />}
       {activeTab === 'reminders' && <RemindersView />}
-      {activeTab === 'creator' && <CreatorView onBackToHub={() => setActiveTab('hub')} />}
+      {activeTab === 'creator' && (
+        <CreatorView
+          onBackToHub={() => setActiveTab('hub')}
+          onOpenPrivacy={() => setActiveTab('privacy')}
+        />
+      )}
+      {activeTab === 'privacy' && (
+        <PrivacyPolicyView
+          onBackToHub={() => setActiveTab('hub')}
+          onOpenCreator={() => setActiveTab('creator')}
+        />
+      )}
 
       <CreateChallengeModal
         open={createOpen}

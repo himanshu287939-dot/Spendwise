@@ -21,6 +21,7 @@ import {
   RefreshCw,
   WifiOff,
   Sparkles,
+  FileText,
 } from 'lucide-react'
 import { useTheme } from '@/contexts/ThemeContext'
 import { useAuth } from '@/contexts/AuthContext'
@@ -29,7 +30,7 @@ import { isSupabaseConfigured } from '@/lib/supabase'
 import { formatCurrencyFromMinor } from '@/lib/currency'
 import { getEffectiveStatus } from '@/lib/savings-engine'
 
-export type NavTab = 'hub' | 'analytics' | 'reminders' | 'creator'
+export type NavTab = 'hub' | 'analytics' | 'reminders' | 'creator' | 'privacy'
 
 interface AppShellProps {
   activeTab: NavTab
@@ -101,6 +102,7 @@ export function AppShell({
       badge: summary.missedContributionsCount > 0 ? String(summary.missedContributionsCount) : undefined,
     },
     { id: 'creator', label: 'Creator', icon: Sparkles },
+    { id: 'privacy', label: 'Privacy Policy', icon: FileText },
   ]
 
   const sidebarContent = (
@@ -315,6 +317,7 @@ export function AppShell({
                 {activeTab === 'analytics' && 'Analytics & Reports'}
                 {activeTab === 'reminders' && 'Reminders & Alerts'}
                 {activeTab === 'creator' && 'Creator · Himanshu'}
+                {activeTab === 'privacy' && 'Privacy Policy'}
               </div>
             </div>
           </div>

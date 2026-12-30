@@ -21,6 +21,7 @@ import {
 
 interface CreatorViewProps {
   onBackToHub?: () => void
+  onOpenPrivacy?: () => void
 }
 
 const ROLES = [
@@ -121,7 +122,7 @@ const RESPONSIBILITIES = [
   },
 ]
 
-export function CreatorView({ onBackToHub }: CreatorViewProps) {
+export function CreatorView({ onBackToHub, onOpenPrivacy }: CreatorViewProps) {
   const [imgSrc, setImgSrc] = useState('./images/himanshu-full.jpg')
 
   return (
@@ -391,6 +392,18 @@ export function CreatorView({ onBackToHub }: CreatorViewProps) {
         <div className="mx-auto h-px w-24 bg-[var(--border-strong)] my-3" />
         <p className="text-xs text-[var(--ink-muted)]">
           © 2026 HIMANSHU — ALL RIGHTS RESERVED
+          {onOpenPrivacy && (
+            <>
+              {' · '}
+              <button
+                type="button"
+                onClick={onOpenPrivacy}
+                className="text-[var(--emerald)] hover:underline font-medium"
+              >
+                Privacy Policy
+              </button>
+            </>
+          )}
         </p>
       </footer>
     </div>
