@@ -122,7 +122,7 @@ const RESPONSIBILITIES = [
 ]
 
 export function CreatorView({ onBackToHub }: CreatorViewProps) {
-  const [imgSrc, setImgSrc] = useState('./images/himanshu-portrait.jpg')
+  const [imgSrc, setImgSrc] = useState('./images/himanshu-full.jpg')
 
   return (
     <div className="space-y-10 pb-8 animate-fade-in">
@@ -153,16 +153,16 @@ export function CreatorView({ onBackToHub }: CreatorViewProps) {
           </span>
 
           <div className="mt-7 relative">
-            <div className="absolute -inset-1.5 rounded-full bg-gradient-to-tr from-emerald-500/40 via-teal-400/20 to-emerald-300/40 blur-md" />
+            <div className="absolute -inset-1.5 rounded-2xl bg-gradient-to-tr from-emerald-500/35 via-teal-400/15 to-emerald-300/35 blur-md" />
             <img
               src={imgSrc}
               alt="Himanshu — Creator, Designer & Full-Stack Developer"
               onError={() => {
-                if (imgSrc !== './images/himanshu.jpeg') {
-                  setImgSrc('./images/himanshu.jpeg')
+                if (imgSrc !== './images/himanshu-portrait.jpg') {
+                  setImgSrc('./images/himanshu-portrait.jpg')
                 }
               }}
-              className="relative h-40 w-40 sm:h-48 sm:w-48 rounded-full object-cover object-center border-2 border-emerald-400/80 shadow-2xl"
+              className="relative w-56 sm:w-64 aspect-[3/4] rounded-2xl object-contain bg-slate-900/60 border-2 border-emerald-400/75 shadow-2xl"
             />
           </div>
 
