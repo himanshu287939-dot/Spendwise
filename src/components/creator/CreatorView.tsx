@@ -153,17 +153,19 @@ export function CreatorView({ onBackToHub }: CreatorViewProps) {
           </span>
 
           <div className="mt-7 relative">
-            <div className="absolute -inset-1.5 rounded-2xl bg-gradient-to-tr from-emerald-500/35 via-teal-400/15 to-emerald-300/35 blur-md" />
-            <img
-              src={imgSrc}
-              alt="Himanshu — Creator, Designer & Full-Stack Developer"
-              onError={() => {
-                if (imgSrc !== './images/himanshu-portrait.jpg') {
-                  setImgSrc('./images/himanshu-portrait.jpg')
-                }
-              }}
-              className="relative w-56 sm:w-64 aspect-[3/4] rounded-2xl object-contain bg-slate-900/60 border-2 border-emerald-400/75 shadow-2xl"
-            />
+            <div className="absolute -inset-1.5 rounded-full bg-gradient-to-tr from-emerald-500/40 via-teal-400/20 to-emerald-300/40 blur-md" />
+            <div className="relative h-52 w-52 sm:h-60 sm:w-60 rounded-full overflow-hidden border-2 border-emerald-400/80 bg-[#0d1930] shadow-2xl flex items-center justify-center">
+              <img
+                src={imgSrc}
+                alt="Himanshu — Creator, Designer & Full-Stack Developer"
+                onError={() => {
+                  if (imgSrc !== './images/himanshu-portrait.jpg') {
+                    setImgSrc('./images/himanshu-portrait.jpg')
+                  }
+                }}
+                className="h-full w-full object-contain"
+              />
+            </div>
           </div>
 
           <h1 className="mt-6 text-4xl sm:text-6xl font-extrabold tracking-[0.14em] text-white">
