@@ -2,18 +2,28 @@ import { useEffect, useState } from 'react'
 import { ThemeProvider } from '@/contexts/ThemeContext'
 import { AuthProvider, useAuth } from '@/contexts/AuthContext'
 import { SavingsProvider, useSavings } from '@/contexts/SavingsContext'
+import { FinanceProvider } from '@/contexts/FinanceContext'
 import { AppShell, type NavTab } from '@/components/layout/AppShell'
+import { ExpenseDashboardView } from '@/components/finance/ExpenseDashboardView'
+import { TransactionsView } from '@/components/finance/TransactionsView'
+import { BudgetsAndRecurringView } from '@/components/finance/BudgetsAndRecurringView'
+import { FinanceAnalyticsView } from '@/components/finance/FinanceAnalyticsView'
+import { SettingsView } from '@/components/finance/SettingsView'
+import { AddExpenseModal } from '@/components/finance/AddExpenseModal'
+import { AddIncomeModal } from '@/components/finance/AddIncomeModal'
+import { ReceiptScannerModal } from '@/components/finance/ReceiptScannerModal'
 import { ChallengeHubView } from '@/components/challenges/ChallengeHubView'
 import { ChallengeDetailView } from '@/components/challenges/ChallengeDetailView'
 import { CreateChallengeModal } from '@/components/challenges/CreateChallengeModal'
 import { ContributionModal } from '@/components/challenges/ContributionModal'
-import { AnalyticsView } from '@/components/analytics/AnalyticsView'
+import { AnalyticsView as SavingsAnalyticsView } from '@/components/analytics/AnalyticsView'
 import { RemindersView } from '@/components/reminders/RemindersView'
 import { CreatorView } from '@/components/creator/CreatorView'
 import { PrivacyPolicyView } from '@/components/legal/PrivacyPolicyView'
 import { AuthModal } from '@/components/auth/AuthModal'
 import type { ChallengePreset } from '@/lib/savings-engine'
 import type { CurrencyCode, SavingsContribution } from '@/types/savings'
+import type { ExpenseRecord, IncomeRecord } from '@/types/finance'
 
 function Workspace() {
   const {
@@ -33,11 +43,26 @@ function Workspace() {
     if (typeof window !== 'undefined' && window.location.pathname === '/privacy') {
       return 'privacy'
     }
-    return 'hub'
+    return 'dashboard'
   })
+
+  // Savings modals
   const [selectedChallengeId, setSelectedChallengeId] = useState<string | null>(null)
-  const [createOpen, setCreateOpen] = useState(false)
+  const [createChallengeOpen, setCreateChallengeOpen] = useState(false)
   const [createPreset, setCreatePreset] = useState<ChallengePreset['id'] | 'custom'>('custom')
+  const [activeContribution, setActiveContribution] = useState<{
+    challengeName: string
+    currency: CurrencyCode
+    contribution: SavingsContribution
+  } | null>(null)
+
+  // Personal Finance modals
+  const [addExpenseOpen, setAddExpenseOpen] = useState(false)
+  const [editingExpense, setEditingExpense] = useState<ExpenseRecord | null>(null)
+  const [addIncomeOpen, setAddIncomeOpen] = useState(false)
+  const [editingIncome, setEditingIncome] = useState<IncomeRecord | null>(null)
+  const [scanReceiptOpen, setScanReceiptOpen] = useState(false)
+
   const [authOpen, setAuthOpen] = useState(false)
   const { authError } = useAuth()
 
@@ -45,19 +70,15 @@ function Workspace() {
     if (authError) setAuthOpen(true)
   }, [authError])
 
-  const [activeContribution, setActiveContribution] = useState<{
-    challengeName: string
-    currency: CurrencyCode
-    contribution: SavingsContribution
-  } | null>(null)
-
   const selectedChallengeData = selectedChallengeId
     ? items.find((i) => i.challenge.id === selectedChallengeId) ?? null
     : null
 
-  const openCreateWithPreset = (presetId: ChallengePreset['id'] | 'custom' = 'custom') => {
+  const openCreateChallengeWithPreset = (
+    presetId: ChallengePreset['id'] | 'custom' = 'custom'
+  ) => {
     setCreatePreset(presetId)
-    setCreateOpen(true)
+    setCreateChallengeOpen(true)
   }
 
   return (
@@ -65,12 +86,17 @@ function Workspace() {
       activeTab={activeTab}
       onSelectTab={(tab) => {
         setActiveTab(tab)
-        if (tab !== 'hub') setSelectedChallengeId(null)
+        if (tab !== 'savings') setSelectedChallengeId(null)
       }}
-      onOpenCreate={() => openCreateWithPreset('custom')}
+      onOpenAddExpense={() => {
+        setEditingExpense(null)
+        setAddExpenseOpen(true)
+      }}
+      onOpenScanReceipt={() => setScanReceiptOpen(true)}
+      onOpenCreateChallenge={() => openCreateChallengeWithPreset('custom')}
       onOpenAuth={() => setAuthOpen(true)}
       onJumpToChallenge={(challengeId) => {
-        setActiveTab('hub')
+        setActiveTab('savings')
         setSelectedChallengeId(challengeId)
       }}
     >
@@ -80,7 +106,50 @@ function Workspace() {
         </div>
       )}
 
-      {activeTab === 'hub' &&
+      {activeTab === 'dashboard' && (
+        <ExpenseDashboardView
+          onOpenAddExpense={() => {
+            setEditingExpense(null)
+            setAddExpenseOpen(true)
+          }}
+          onOpenAddIncome={() => {
+            setEditingIncome(null)
+            setAddIncomeOpen(true)
+          }}
+          onOpenScanReceipt={() => setScanReceiptOpen(true)}
+          onOpenTransactions={() => setActiveTab('transactions')}
+          onOpenBudgets={() => setActiveTab('budgets')}
+          onOpenSavings={() => setActiveTab('savings')}
+        />
+      )}
+
+      {activeTab === 'transactions' && (
+        <TransactionsView
+          onOpenAddExpense={() => {
+            setEditingExpense(null)
+            setAddExpenseOpen(true)
+          }}
+          onOpenAddIncome={() => {
+            setEditingIncome(null)
+            setAddIncomeOpen(true)
+          }}
+          onOpenScanReceipt={() => setScanReceiptOpen(true)}
+          onEditExpense={(exp) => {
+            setEditingExpense(exp)
+            setAddExpenseOpen(true)
+          }}
+          onEditIncome={(inc) => {
+            setEditingIncome(inc)
+            setAddIncomeOpen(true)
+          }}
+        />
+      )}
+
+      {activeTab === 'budgets' && <BudgetsAndRecurringView />}
+
+      {activeTab === 'analytics' && <FinanceAnalyticsView />}
+
+      {activeTab === 'savings' &&
         (selectedChallengeData ? (
           <ChallengeDetailView
             data={selectedChallengeData}
@@ -106,35 +175,65 @@ function Workspace() {
         ) : (
           <ChallengeHubView
             onOpenChallenge={(id) => setSelectedChallengeId(id)}
-            onOpenCreate={openCreateWithPreset}
+            onOpenCreate={openCreateChallengeWithPreset}
             onQuickLogContribution={(_challengeId, challengeName, currency, contribution) =>
               setActiveContribution({ challengeName, currency, contribution })
             }
           />
         ))}
 
-      {activeTab === 'analytics' && <AnalyticsView />}
+      {activeTab === 'savings-analytics' && <SavingsAnalyticsView />}
+
       {activeTab === 'reminders' && <RemindersView />}
+
+      {activeTab === 'settings' && <SettingsView onOpenAuth={() => setAuthOpen(true)} />}
+
       {activeTab === 'creator' && (
         <CreatorView
-          onBackToHub={() => setActiveTab('hub')}
+          onBackToHub={() => setActiveTab('dashboard')}
           onOpenPrivacy={() => setActiveTab('privacy')}
         />
       )}
+
       {activeTab === 'privacy' && (
         <PrivacyPolicyView
-          onBackToHub={() => setActiveTab('hub')}
+          onBackToHub={() => setActiveTab('dashboard')}
           onOpenCreator={() => setActiveTab('creator')}
         />
       )}
 
+      {/* Personal Finance Modals */}
+      <AddExpenseModal
+        open={addExpenseOpen}
+        editingExpense={editingExpense}
+        onClose={() => {
+          setAddExpenseOpen(false)
+          setEditingExpense(null)
+        }}
+      />
+
+      <AddIncomeModal
+        open={addIncomeOpen}
+        editingIncome={editingIncome}
+        onClose={() => {
+          setAddIncomeOpen(false)
+          setEditingIncome(null)
+        }}
+      />
+
+      <ReceiptScannerModal
+        open={scanReceiptOpen}
+        onClose={() => setScanReceiptOpen(false)}
+      />
+
+      {/* Savings Modals */}
       <CreateChallengeModal
-        open={createOpen}
+        open={createChallengeOpen}
         initialPresetId={createPreset}
-        onClose={() => setCreateOpen(false)}
+        onClose={() => setCreateChallengeOpen(false)}
         onCreate={async (input) => {
           const created = await handleCreateChallenge(input)
-          setActiveTab('hub')
+          setActiveTab('savings')
           setSelectedChallengeId(created.challenge.id)
         }}
       />
@@ -163,7 +262,9 @@ export default function App() {
     <ThemeProvider>
       <AuthProvider>
         <SavingsProvider>
-          <Workspace />
+          <FinanceProvider>
+            <Workspace />
+          </FinanceProvider>
         </SavingsProvider>
       </AuthProvider>
     </ThemeProvider>
